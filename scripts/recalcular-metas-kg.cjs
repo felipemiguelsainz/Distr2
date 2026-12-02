@@ -11,6 +11,7 @@
 //   node scripts/recalcular-metas-kg.cjs 2026 10            # dry-run
 //   node scripts/recalcular-metas-kg.cjs 2026 10 --aplicar  # respalda, borra el mes e inserta
 //   node scripts/recalcular-metas-kg.cjs 2026 11 --objetivos-de=2026-10   # mes sin metas: toma objetivos $ y excluidos de otro mes
+//   ... --manual=archivo.json   # objetivos $ y kg de los Mondelez dados a mano: {"Beverages":{"neto":N,"kg":K},...}
 const { Pool } = require('pg');
 const fs = require('fs');
 for (const l of fs.readFileSync('.env.local', 'utf8').split(/\r?\n/)) {
@@ -20,6 +21,8 @@ for (const l of fs.readFileSync('.env.local', 'utf8').split(/\r?\n/)) {
 const anio = Number(process.argv[2]), mes = Number(process.argv[3]);
 const aplicar = process.argv.includes('--aplicar');
 const baseArg = (process.argv.find((a) => a.startsWith('--objetivos-de=')) ?? '').split('=')[1]; // AAAA-MM
+const manualArg = (process.argv.find((a) => a.startsWith('--manual=')) ?? '').split('=')[1]; // json {rubro:{neto,kg}}: objetivo $ y kg meta dados a mano para los Mondelez
+const manual = manualArg ? JSON.parse(fs.readFileSync(manualArg, 'utf8')) : null;
 if (!anio || !mes) { console.error('uso: node scripts/recalcular-metas-kg.cjs <anio> <mes> [--aplicar]'); process.exit(1); }
 
 const MONDELEZ = ['Beverages', 'Biscuits', 'Candies', 'Chocolates', 'Dry Mixes', 'Gums'];
@@ -65,8 +68,8 @@ const prev = (a, m) => (m === 1 ? { a: a - 1, m: 12 } : { a, m: m - 1 });
     for (const rubro of rubros) {
       let kgTotal, netoTotal = null;
       if (MONDELEZ.includes(rubro)) {
-        const obj = objetivo(rubro), d = dpk(rubro);
-        kgTotal = d > 0 ? obj / d : 0; netoTotal = obj;
+        const obj = manual?.[rubro]?.neto ?? objetivo(rubro), d = dpk(rubro);
+        kgTotal = manual?.[rubro]?.kg ?? (d > 0 ? obj / d : 0); netoTotal = obj;
       } else {
         const ant_ = totAnt.get(rubro)?.kilos ?? 0, a = totAATar.get(rubro)?.kilos ?? 0, b = totAAAnt.get(rubro)?.kilos ?? 0;
         kgTotal = ant_ * (b > 0 ? a / b : 1);
