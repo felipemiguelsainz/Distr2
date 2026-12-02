@@ -322,7 +322,10 @@ export async function getLatestInsight(
     .order('generated_at', { ascending: false })
     .limit(5);
   for (const row of (rows ?? []) as { payload: InsightPayload; generated_at: string }[]) {
-    if ((row.payload?.cards?.length ?? 0) > 0) return { payload: row.payload, generated_at: row.generated_at };
+    if ((row.payload?.cards?.length ?? 0) > 0) {
+      await refrescarUltimasVentas(svc, row.payload);
+      return { payload: row.payload, generated_at: row.generated_at };
+    }
   }
   return null;
 }
@@ -379,4 +382,34 @@ export async function computeEnfriandose(
   }
   out.sort((a, b) => b.valor_mensual - a.valor_mensual);
   return out;
+}
+
+/**
+ * El insight se genera de noche y las fechas de "última venta" quedan congeladas
+ * (y las cargas de ventas llegan después). Antes de servirlo se pisan con la
+ * última compra de HOY de los clientes que aparecen en él.
+ */
+async function refrescarUltimasVentas(svc: SupabaseClient, payload: InsightPayload) {
+  const d = payload.data as unknown as {
+    churn?: { top?: ChurnCliente[] };
+    enfriandose?: { top?: (ChurnCliente & { dias_sin?: number })[] };
+    cross_sell?: { clientes?: ChurnCliente[] }[];
+  };
+  const clientes = [
+    ...(d?.churn?.top ?? []),
+    ...(d?.enfriandose?.top ?? []),
+    ...(d?.cross_sell ?? []).flatMap((o) => o.clientes ?? []),
+  ];
+  const ids = [...new Set(clientes.map((c) => c.pdv_id))];
+  if (!ids.length) return;
+  const { data, error } = await svc.rpc('ultimas_compras', { p_ids: ids });
+  if (error) { console.error('[insights] ultimas_compras', error.message); return; }
+  const ult = new Map((data as { pdv_id: number; ultima: string }[]).map((r) => [r.pdv_id, r.ultima]));
+  const dias = (iso: string) => Math.round((Date.now() - new Date(iso).getTime()) / 86_400_000);
+  for (const c of clientes as (ChurnCliente & { dias_sin?: number })[]) {
+    const u = ult.get(c.pdv_id);
+    if (!u || (c.ultima_vta !== 'sin registro' && u <= c.ultima_vta.slice(0, 10))) continue;
+    c.ultima_vta = u;
+    if (c.dias_sin != null) c.dias_sin = dias(u);
+  }
 }
