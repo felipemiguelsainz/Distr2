@@ -33,7 +33,7 @@ const suma = (xs) => xs.reduce((s, x) => s + x, 0);
     const { rows: metas } = await pool.query('SELECT * FROM metas WHERE anio=$1 AND mes=$2', [anio, mes]);
     const { rows: ccc } = await pool.query('SELECT * FROM metas_ccc WHERE anio=$1 AND mes=$2', [anio, mes]);
     const sinMeta = [...arch.keys()].filter((v) => !metas.some((x) => x.vendedor_nombre === v));
-    if (sinMeta.length) throw new Error(`Vendedores del archivo sin meta en ${anio}-${mes}: ${sinMeta.join(', ')}`);
+    if (sinMeta.length) console.log('sin meta previa (se crean):', sinMeta.join(', '));
 
     // --- metas $ / kg: cada vendedor del archivo recibe SU facturación (con el mix de rubros de la
     // empresa); lo que sobra de cada rubro va a Megaunion. Los que no están en el archivo no se tocan.
