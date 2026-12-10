@@ -218,7 +218,8 @@ const _fetchSupervisorKpisImpl = unstable_cache(
   );
 
   const vdRows     = (porVdRaw ?? []) as RpcVendRow[];
-  const vendedores = [...new Set(vdRows.map(r => r.vendedor))];
+  // Con meta aunque todavia no vendan (ej: Oficina Quilmes a principio de mes).
+  const vendedores = [...new Set([...vdRows.map(r => r.vendedor), ...metasVd.keys()])];
 
   const porVendedor: KpiVendedor[] = vendedores.flatMap((v) => {
     const vRows  = vdRows.filter(r => r.vendedor === v);
