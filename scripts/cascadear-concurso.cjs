@@ -20,6 +20,11 @@ const [archivo, a, m, flag] = process.argv.slice(2);
 const anio = Number(a), mes = Number(m), aplicar = process.argv.includes('--aplicar'), conCcc = process.argv.includes('--ccc');
 if (!archivo || !anio || !mes) { console.error('uso: node scripts/cascadear-concurso.cjs <archivo> <anio> <mes> [--aplicar]'); process.exit(1); }
 const MEGA = (process.argv.find((x) => x.startsWith('--megaunion=')) ?? '--megaunion=VENTA OFICINA F.VA').split('=')[1];
+// --mondelez: el archivo trae solo objetivos Mondelez; GENOMA/TERCEROS/Others quedan como estan (ver recalcular-metas-kg.cjs).
+// --terceros=N: baja el objetivo $ de TERCEROS a N (kg en proporcion), repartido como estaba.
+const soloMondelez = process.argv.includes('--mondelez');
+const MOND = new Set(['Beverages', 'Biscuits', 'Candies', 'Chocolates', 'Dry Mixes', 'Gums']);
+const tercerosArg = Number((process.argv.find((x) => x.startsWith('--terceros=')) ?? '').split('=')[1]) || 0;
 const suma = (xs) => xs.reduce((s, x) => s + x, 0);
 
 (async () => {
@@ -39,10 +44,15 @@ const suma = (xs) => xs.reduce((s, x) => s + x, 0);
     // empresa); lo que sobra de cada rubro va a Megaunion. Los que no están en el archivo no se tocan.
     const rubros = [...new Set(metas.map((x) => x.rubro))];
     const tr = (rubro, c) => suma(metas.filter((x) => x.rubro === rubro).map((x) => Number(x[c] ?? 0)));
-    const totalNeto = suma(rubros.map((r) => tr(r, 'neto_meta')));
-    const fuera = metas.filter((x) => !arch.has(x.vendedor_nombre) && x.vendedor_nombre !== MEGA);
+    const totalNeto = suma(rubros.filter((r) => !soloMondelez || MOND.has(r)).map((r) => tr(r, 'neto_meta')));
+    const fuera = metas.filter((x) => !arch.has(x.vendedor_nombre) && x.vendedor_nombre !== MEGA && (!soloMondelez || MOND.has(x.rubro)));
     const nuevas = [];
     for (const rubro of rubros) {
+      if (soloMondelez && !MOND.has(rubro)) {
+        const f = rubro === 'TERCEROS' && tercerosArg ? tercerosArg / tr(rubro, 'neto_meta') : 1;
+        nuevas.push(...metas.filter((x) => x.rubro === rubro).map((x) => ({ anio, mes, vendedor_nombre: x.vendedor_nombre, rubro, kilos_meta: Number(x.kilos_meta) * f, neto_meta: Number(x.neto_meta ?? 0) * f })));
+        continue;
+      }
       const Rn = tr(rubro, 'neto_meta'), Rk = tr(rubro, 'kilos_meta');
       const vend = [...arch].map(([v, { fact }]) => ({ anio, mes, vendedor_nombre: v, rubro, kilos_meta: fact * Rk / totalNeto, neto_meta: fact * Rn / totalNeto }));
       const otros = fuera.filter((x) => x.rubro === rubro);
