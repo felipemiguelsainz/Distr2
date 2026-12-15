@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 
 type Item = { rubro: string; articulo: string };
-type Fila = { vendedor: string; equipo: string | null; clientes: number; neto: number; kilos: number };
+type Fila = { vendedor: string; equipo: string | null; clientes: number; neto: number; kilos: number; unidades: number };
 
 const hoy = new Date();
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -38,21 +38,39 @@ export function ConcursosClient({ equipos, todaLaEmpresa, catalogo }: { equipos:
 
   async function exportar() {
     if (!filas) return;
-    const XLSX = await import('xlsx');
-    const hoja = [['#', 'Vendedor', 'Equipo', 'Clientes con compra', 'Facturación $', 'Kg'],
-      ...filas.map((f, i) => [i + 1, f.vendedor, f.equipo ?? '', Number(f.clientes), Math.round(Number(f.neto)), Math.round(Number(f.kilos))]),
-      ['', 'TOTAL', '', tot('clientes'), Math.round(tot('neto')), Math.round(tot('kilos'))]];
-    const ws = XLSX.utils.aoa_to_sheet(hoja);
-    ws['!cols'] = [{ wch: 4 }, { wch: 28 }, { wch: 22 }, { wch: 20 }, { wch: 16 }, { wch: 10 }];
-    const par = XLSX.utils.aoa_to_sheet([['Desde', desde], ['Hasta', hasta], ['Equipo', equipo || 'Toda la empresa'], [], ['Artículos'], ...sel.map((a) => [a])]);
-    par['!cols'] = [{ wch: 14 }, { wch: 50 }];
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Resultado');
-    XLSX.utils.book_append_sheet(wb, par, 'Parámetros');
-    XLSX.writeFile(wb, `Concurso_${desde}_${hasta}.xlsx`);
+    setError('');
+    try {
+      // Detalle por artículo: se pide recién al exportar (el cálculo es el mismo, un artículo por vez).
+      const r = await fetch('/api/concursos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ desde, hasta, articulos: sel, equipo, detalle: true }), signal: AbortSignal.timeout(58000) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? 'Error');
+      const XLSX = await import('xlsx');
+      const n = (x: unknown) => Math.round(Number(x));
+      const fila = (f: Fila) => [f.vendedor, f.equipo ?? '', Number(f.clientes), n(f.neto), n(f.kilos), n(f.unidades)];
+      const cab = ['Vendedor', 'Equipo', 'Clientes con compra', 'Facturación $', 'Kg', 'Unidades'];
+      const hoja = (aoa: (string | number)[][], anchos: number[]) => {
+        const ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!cols'] = anchos.map((wch) => ({ wch }));
+        for (let r = 1; r < aoa.length; r++) for (let c = 0; c < aoa[r].length; c++) {
+          const cell = ws[XLSX.utils.encode_cell({ r, c })];
+          if (cell?.t === 'n' && c > 0) cell.z = '#,##0';
+        }
+        return ws;
+      };
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, hoja([['#', ...cab], ...filas.map((f, i) => [i + 1, ...fila(f)]),
+        ['', 'TOTAL', '', tot('clientes'), n(tot('neto')), n(tot('kilos')), n(tot('unidades'))]], [4, 28, 22, 20, 16, 10, 10]), 'Resultado');
+      if (j.detalle) {
+        const det: (string | number)[][] = [['Artículo', ...cab]];
+        for (const d of j.detalle as { articulo: string; filas: Fila[] }[]) for (const f of d.filas) det.push([d.articulo, ...fila(f)]);
+        XLSX.utils.book_append_sheet(wb, hoja(det, [44, 28, 22, 20, 16, 10, 10]), 'Por artículo');
+      }
+      XLSX.utils.book_append_sheet(wb, hoja([['Desde', desde], ['Hasta', hasta], ['Equipo', equipo || 'Toda la empresa'], ['Criterio', 'Cliente con compra = PDV con al menos una línea de compra (kilos o $ > 0). Igual que la pantalla Por producto.'], [], ['Artículos'], ...sel.map((x) => [x])], [14, 60]), 'Parámetros');
+      XLSX.writeFile(wb, `Concurso_${desde}_${hasta}.xlsx`);
+    } catch (e) { setError((e as Error).name === 'TimeoutError' ? 'Tardó demasiado. Probá con menos artículos o un período más corto.' : (e as Error).message); }
   }
 
-  const tot = (k: 'clientes' | 'neto' | 'kilos') => (filas ?? []).reduce((s, f) => s + Number(f[k]), 0);
+  const tot = (k: 'clientes' | 'neto' | 'kilos' | 'unidades') => (filas ?? []).reduce((s, f) => s + Number(f[k]), 0);
   const box = 'bg-white border border-[#e4e4e7] rounded-[16px] p-4';
   const input = 'border border-[#e4e4e7] rounded-[10px] px-3 py-2 text-sm bg-white';
 
@@ -109,19 +127,19 @@ export function ConcursosClient({ equipos, todaLaEmpresa, catalogo }: { equipos:
           <table className="w-full min-w-[560px] text-sm">
             <thead><tr className="text-left text-xs text-[#71717a] border-b border-[#e4e4e7]">
               <th className="py-2 pr-2">#</th><th>Vendedor</th><th>Equipo</th>
-              <th className="text-right">Clientes</th><th className="text-right">Facturación</th><th className="text-right">Kg</th>
+              <th className="text-right">Clientes</th><th className="text-right">Facturación</th><th className="text-right">Kg</th><th className="text-right">Unidades</th>
             </tr></thead>
             <tbody>
               {filas.map((f, i) => (
                 <tr key={f.vendedor} className="border-b border-[#f4f4f5]">
                   <td className="py-2 pr-2 text-[#a1a1aa]">{i + 1}</td><td className="font-medium">{f.vendedor}</td><td className="text-[#71717a]">{f.equipo ?? '—'}</td>
-                  <td className="text-right font-semibold">{nf(Number(f.clientes))}</td><td className="text-right">$ {nf(Number(f.neto))}</td><td className="text-right">{nf(Number(f.kilos))}</td>
+                  <td className="text-right font-semibold">{nf(Number(f.clientes))}</td><td className="text-right">$ {nf(Number(f.neto))}</td><td className="text-right">{nf(Number(f.kilos))}</td><td className="text-right">{nf(Number(f.unidades))}</td>
                 </tr>
               ))}
-              {filas.length === 0 && <tr><td colSpan={6} className="py-4 text-center text-[#71717a]">Sin ventas de esos artículos en el período.</td></tr>}
+              {filas.length === 0 && <tr><td colSpan={7} className="py-4 text-center text-[#71717a]">Sin ventas de esos artículos en el período.</td></tr>}
             </tbody>
             {filas.length > 0 && <tfoot><tr className="font-semibold">
-              <td colSpan={3} className="pt-2">Total</td><td className="text-right pt-2">{nf(tot('clientes'))}</td><td className="text-right pt-2">$ {nf(tot('neto'))}</td><td className="text-right pt-2">{nf(tot('kilos'))}</td>
+              <td colSpan={3} className="pt-2">Total</td><td className="text-right pt-2">{nf(tot('clientes'))}</td><td className="text-right pt-2">$ {nf(tot('neto'))}</td><td className="text-right pt-2">{nf(tot('kilos'))}</td><td className="text-right pt-2">{nf(tot('unidades'))}</td>
             </tr></tfoot>}
           </table>
         </div>

@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
     const { data: p } = await auth.from('profiles').select('rol, vendedor_nombre, equipo, ve_empresa').eq('id', user.id).single();
     if (!p || p.rol === 'vendedor') return NextResponse.json({ error: 'Prohibido.' }, { status: 403 });
 
-    const b = await req.json() as { desde: string; hasta: string; articulos: string[]; equipo: string };
+    const b = await req.json() as { desde: string; hasta: string; articulos: string[]; equipo: string; detalle?: boolean };
     const fecha = /^\d{4}-\d{2}-\d{2}$/;
     if (!fecha.test(b.desde) || !fecha.test(b.hasta) || !Array.isArray(b.articulos) || b.articulos.length === 0 || b.articulos.length > 200) {
       return NextResponse.json({ error: 'Parámetros inválidos.' }, { status: 400 });
@@ -33,7 +33,16 @@ export async function POST(req: NextRequest) {
 
     const { data, error } = await svc.rpc('concurso_resultado', { p_desde: b.desde, p_hasta: b.hasta, p_articulos: b.articulos, p_equipo: equipo });
     if (error) throw error;
-    return NextResponse.json({ filas: data });
+    // Detalle por artículo (para el Excel): mismo cálculo, un artículo por vez.
+    let detalle: { articulo: string; filas: unknown[] }[] | undefined;
+    if (b.detalle && b.articulos.length <= 30) {
+      detalle = await Promise.all(b.articulos.map(async (articulo) => {
+        const r = await svc.rpc('concurso_resultado', { p_desde: b.desde, p_hasta: b.hasta, p_articulos: [articulo], p_equipo: equipo });
+        if (r.error) throw r.error;
+        return { articulo, filas: r.data as unknown[] };
+      }));
+    }
+    return NextResponse.json({ filas: data, detalle });
   } catch (e) {
     console.error('[concursos]', e);
     return NextResponse.json({ error: 'Error interno del servidor.' }, { status: 500 });
