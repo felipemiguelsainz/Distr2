@@ -117,6 +117,8 @@ function buildNav(
     items.push({ href: '/mapa',            label: 'Mapa de PDVs',    icon: <MapPinIcon /> });
   }
 
+  if (rol === 'admin' || rol === 'supervisor') items.push({ href: '/concursos', label: 'Concursos', icon: <TargetIcon /> });
+
   // Insights (IA) y Perfil, para todos los roles.
   if (rol === 'admin' || rol === 'supervisor' || rol === 'vendedor') {
     items.push({ href: '/insights', label: 'Insights', icon: <SparkIcon /> });
