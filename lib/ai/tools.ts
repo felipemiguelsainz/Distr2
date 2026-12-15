@@ -416,6 +416,120 @@ const TOOLS: Tool[] = [
       };
     },
   },
+
+  // -------- Consulta flexible de ventas (rankings, artículos, clientes, días) ----
+  {
+    def: {
+      name: 'consultar_ventas',
+      description: 'Consulta flexible de ventas en un rango de fechas, agrupada como se pida. Sirve para casi todo: ranking de vendedores o equipos, ventas por artículo/marca/rubro, top clientes, evolución por día o por mes, y "clientes con compra" de uno o varios artículos (concursos). Devuelve por cada grupo: clientes (PDVs distintos con unidades netas > 0), pesos, kg y unidades. Respeta el alcance del usuario.',
+      parameters: {
+        type: 'object',
+        properties: {
+          desde: { type: 'string', description: 'Fecha inicial YYYY-MM-DD. Default: primer día del mes actual.' },
+          hasta: { type: 'string', description: 'Fecha final YYYY-MM-DD (inclusive). Default: hoy.' },
+          agrupar_por: { type: 'string', enum: ['vendedor', 'equipo', 'rubro', 'marca', 'articulo', 'cliente', 'dia', 'mes', 'total'], description: 'Cómo agrupar. Default "total".' },
+          rubro: { type: 'string', description: 'Filtrar por rubro (ej. "Beverages", "Biscuits", "Chocolates"). Opcional.' },
+          articulos: { type: 'array', items: { type: 'string' }, description: 'Textos a buscar en el nombre del artículo (ej. ["TANG MISION", "CLIGHT REHIDRADE"]). Cada uno matchea por "contiene". Opcional.' },
+          vendedor: { type: 'string', description: 'Limitar a un vendedor. Opcional.' },
+          equipo: { type: 'string', description: 'Limitar a un equipo (nombre del supervisor). Opcional.' },
+          ordenar_por: { type: 'string', enum: ['pesos', 'kilos', 'clientes'], description: 'Orden descendente. Default pesos.' },
+          limite: { type: 'number', description: 'Máximo de filas (default 15, máx 200).' },
+        },
+      },
+    },
+    async run(args, ctx, svc) {
+      const hoy = new Date();
+      const iso = (d: Date) => d.toISOString().slice(0, 10);
+      const f = /^\d{4}-\d{2}-\d{2}$/;
+      const desde = typeof args.desde === 'string' && f.test(args.desde) ? args.desde : iso(new Date(hoy.getFullYear(), hoy.getMonth(), 1));
+      const hasta = typeof args.hasta === 'string' && f.test(args.hasta) ? args.hasta : iso(hoy);
+
+      let vendedores = await resolveCarteras(svc, ctx); // null = todos
+      const pedido = typeof args.vendedor === 'string' ? args.vendedor.trim() : '';
+      if (pedido) {
+        const v = await resolveVendedor(svc, ctx, pedido);
+        if (!v) return { error: `No encontré un vendedor «${pedido}» en tu alcance.` };
+        vendedores = [v];
+      }
+      const equipo = typeof args.equipo === 'string' ? args.equipo.trim() : '';
+      if (equipo) {
+        const { data } = await svc.from('vendedores').select('nombre, equipo').eq('activo', true);
+        const eq = (data ?? []).filter((v: { equipo: string | null }) => normName(v.equipo ?? '') === normName(equipo)).map((v: { nombre: string }) => v.nombre);
+        if (!eq.length) return { error: `No encontré el equipo «${equipo}».` };
+        vendedores = vendedores === null ? eq : vendedores.filter((n) => eq.includes(n));
+      }
+      if (vendedores !== null && vendedores.length === 0) vendedores = ['__none__'];
+
+      const arts = Array.isArray(args.articulos)
+        ? (args.articulos as unknown[]).filter((a): a is string => typeof a === 'string' && a.trim() !== '').map((a) => `%${a.trim()}%`)
+        : [];
+      const grupo = typeof args.agrupar_por === 'string' ? args.agrupar_por : 'total';
+      const orden = args.ordenar_por === 'kilos' || args.ordenar_por === 'clientes' ? args.ordenar_por : 'neto';
+      const { data, error } = await svc.rpc('consulta_ventas', {
+        p_desde: desde, p_hasta: hasta, p_group: grupo, p_rubro: typeof args.rubro === 'string' ? args.rubro : null,
+        p_articulos: arts.length ? arts : null, p_vendedores: vendedores, p_orden: orden, p_limit: Number(args.limite) || (grupo === 'dia' || grupo === 'mes' ? 62 : 15),
+      });
+      if (error) return { error: error.message };
+      const filas = ((data ?? []) as { clave: string; clientes: number; neto: number; kilos: number; unidades: number }[])
+        .map((r) => ({ grupo: r.clave, clientes: Number(r.clientes), pesos: Math.round(Number(r.neto)), kg: Math.round(Number(r.kilos)), unidades: Math.round(Number(r.unidades)) }));
+      return { desde, hasta, agrupado_por: grupo, filas, ...(filas.length === 0 ? { nota: 'Sin ventas con esos filtros.' } : {}) };
+    },
+  },
+
+  // -------- Buscar artículos por texto -------------------------------------
+  {
+    def: {
+      name: 'buscar_articulos',
+      description: 'Busca artículos del catálogo por texto (nombre o rubro). Usar antes de consultar_ventas si no estás seguro del nombre exacto de un producto.',
+      parameters: { type: 'object', properties: { texto: { type: 'string' } }, required: ['texto'] },
+    },
+    async run(args, _ctx, svc) {
+      const t = String(args.texto ?? '').trim().replace(/[%,()]/g, ' ');
+      if (!t) return { error: 'Falta el texto.' };
+      const { data } = await svc.from('catalogo_productos').select('rubro, articulo').ilike('articulo', `%${t}%`).limit(25);
+      return { articulos: data ?? [] };
+    },
+  },
+
+  // -------- Metas (objetivos) del mes --------------------------------------
+  {
+    def: {
+      name: 'get_metas',
+      description: 'Objetivos (metas) de un mes, en kg y pesos, por rubro, y opcionalmente por vendedor. Respeta el alcance. Para comparar contra lo vendido usá get_ventas (trae avance %).',
+      parameters: {
+        type: 'object',
+        properties: {
+          mes_numero: { type: 'number', description: 'Mes 1-12. Default mes actual.' },
+          anio: { type: 'number', description: 'Año. Default actual.' },
+          vendedor: { type: 'string', description: 'Un vendedor puntual (opcional).' },
+          por_vendedor: { type: 'boolean', description: 'true para desglosar por vendedor (sino devuelve el total por rubro).' },
+        },
+      },
+    },
+    async run(args, ctx, svc) {
+      const hoy = new Date();
+      const mes = Number(args.mes_numero) >= 1 && Number(args.mes_numero) <= 12 ? Number(args.mes_numero) : hoy.getMonth() + 1;
+      const anio = Number(args.anio) || hoy.getFullYear();
+      let vend = await resolveCarteras(svc, ctx);
+      const pedido = typeof args.vendedor === 'string' ? args.vendedor.trim() : '';
+      if (pedido) {
+        const v = await resolveVendedor(svc, ctx, pedido);
+        if (!v) return { error: `No encontré un vendedor «${pedido}» en tu alcance.` };
+        vend = [v];
+      }
+      let q = svc.from('metas').select('vendedor_nombre, rubro, kilos_meta, neto_meta').eq('anio', anio).eq('mes', mes);
+      if (vend !== null) q = q.in('vendedor_nombre', vend.length ? vend : ['__none__']);
+      const { data } = await q;
+      const rows = (data ?? []) as { vendedor_nombre: string; rubro: string; kilos_meta: number; neto_meta: number | null }[];
+      const suma = (rs: typeof rows) => ({ kg: Math.round(rs.reduce((s, r) => s + Number(r.kilos_meta), 0)), pesos: Math.round(rs.reduce((s, r) => s + Number(r.neto_meta ?? 0), 0)) });
+      const rubros = [...new Set(rows.map((r) => r.rubro))].sort();
+      const out: Record<string, unknown> = { periodo: `${anio}-${String(mes).padStart(2, '0')}`, total: suma(rows), por_rubro: rubros.map((r) => ({ rubro: r, ...suma(rows.filter((x) => x.rubro === r)) })) };
+      if (args.por_vendedor || pedido) {
+        out.por_vendedor = [...new Set(rows.map((r) => r.vendedor_nombre))].sort().map((v) => ({ vendedor: v, ...suma(rows.filter((x) => x.vendedor_nombre === v)) }));
+      }
+      return out;
+    },
+  },
 ];
 
 /** Definiciones para pasarle al LLM. */

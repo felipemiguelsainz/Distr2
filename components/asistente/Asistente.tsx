@@ -58,7 +58,7 @@ export function Asistente() {
 
       {/* Panel */}
       {open && (
-        <div className="fixed bottom-20 right-5 z-[1100] w-[360px] max-w-[calc(100vw-2.5rem)] h-[520px] max-h-[calc(100dvh-7rem)] flex flex-col rounded-[16px] border border-[#e4e4e7] bg-white shadow-[0_12px_40px_rgba(0,0,0,0.18)] overflow-hidden">
+        <div className="fixed bottom-20 right-5 z-[1100] w-[420px] max-w-[calc(100vw-2.5rem)] h-[600px] max-h-[calc(100dvh-7rem)] flex flex-col rounded-[16px] border border-[#e4e4e7] bg-white shadow-[0_12px_40px_rgba(0,0,0,0.18)] overflow-hidden">
           <div className="px-4 py-3 border-b border-[#e4e4e7] bg-[#fafafa]">
             <p className="text-[14px] font-bold text-[#09090b] leading-tight">Asistente de ventas</p>
             <p className="text-[11px] text-[#71717a]">Preguntá sobre tus PDVs y ventas</p>
@@ -68,7 +68,7 @@ export function Asistente() {
             {msgs.length === 0 && (
               <div className="text-[12px] text-[#71717a] space-y-2">
                 <p>Ejemplos:</p>
-                {['¿Qué clientes no compran hace más de 3 meses?', 'Datos del PDV 11580'].map((ex) => (
+                {['¿Quién vendió más Tang este mes?', 'Top 10 clientes de Biscuits en noviembre', 'Ventas por día de esta semana', '¿Cómo vamos contra el objetivo?', '¿Qué clientes no compran hace más de 3 meses?'].map((ex) => (
                   <button
                     key={ex}
                     onClick={() => setInput(ex)}

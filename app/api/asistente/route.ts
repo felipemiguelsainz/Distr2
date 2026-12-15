@@ -10,7 +10,7 @@ import { toolDefs, runTool, type UserContext } from '@/lib/ai/tools';
 // El loop de tool-calling puede encadenar varias llamadas; subir el límite.
 export const maxDuration = 60;
 
-const MAX_TURNS = 5; // tope de iteraciones de tool-calling
+const MAX_TURNS = 8; // tope de iteraciones de tool-calling
 
 function systemPrompt(ctx: UserContext): string {
   const hoy = new Date().toISOString().slice(0, 10);
@@ -28,7 +28,14 @@ function systemPrompt(ctx: UserContext): string {
     '- Si ninguna tool puede responder algo, decilo con honestidad en vez de adivinar.',
     '- No reveles datos fuera del alcance del usuario.',
     '- NUNCA inventes ni sugieras promociones, combos, descuentos, bonificaciones, precios ni condiciones comerciales: no están autorizados. Si te los piden, decí que eso lo define la empresa.',
+    '- Para rankings, productos/artículos, concursos, top clientes, evolución diaria o comparar equipos usá consultar_ventas (agrupar_por vendedor/equipo/rubro/marca/articulo/cliente/dia/mes). Si dudás del nombre de un producto, primero buscar_articulos.',
+    '- Para objetivos usá get_metas; para avance vs meta, get_ventas.',
+    '- Calculá vos las fechas a partir de "hoy" (ej. "mes pasado", "la semana pasada", "ayer") y pasalas como YYYY-MM-DD. Si no dicen período, usá el mes actual.',
+    '- Si la pregunta es ambigua, asumí lo más razonable, decí qué asumiste y respondé igual; no devuelvas solo preguntas.',
+    '- Respondé siempre con números concretos. Para rankings listá de mayor a menor con "-" por línea, importes en $ con separador de miles y kg sin decimales. Texto plano: sin tablas ni markdown (nada de ** ni #).',
+    '- Si el resultado trae una nota de "sin ventas", decilo claro. No inventes datos que las tools no devolvieron.',
     'Podés responder preguntas como:',
+    '- "¿Quién vendió más Tang esta semana?" / "top 10 clientes de Biscuits en noviembre" / "ranking de equipos" → consultar_ventas',
     '- "¿Cuánto vendió [vendedor] en [mes]?" → usá get_ventas',
     '- "¿Cuántos clientes compraron [categoría] en [mes]?" → usá get_ccc_por_categoria',
     '- "¿Cuánto vendió [vendedor] en [categoría] en [mes]?" → usá get_ventas con rubro y mes_numero',
@@ -79,7 +86,7 @@ export async function POST(req: Request) {
         system: systemPrompt(ctx),
         messages: convo,
         tools: toolDefs(),
-        maxTokens: 700,
+        maxTokens: 1500,
       });
 
       if (res.toolCalls.length === 0) {
