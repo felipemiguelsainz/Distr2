@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient, createServiceClient } from '@/lib/supabase/server';
 import { veTodaLaEmpresa } from '@/lib/auth/alcance';
 
+export const maxDuration = 60;
+
 // Resultado de un concurso: por vendedor, clientes con compra / facturación / kg de los
 // artículos elegidos en un rango. Admin y ve_empresa: cualquier equipo; supervisor: el suyo.
 export async function POST(req: NextRequest) {

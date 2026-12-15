@@ -29,11 +29,27 @@ export function ConcursosClient({ equipos, todaLaEmpresa, catalogo }: { equipos:
   async function calcular() {
     setCargando(true); setError('');
     try {
-      const r = await fetch('/api/concursos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ desde, hasta, articulos: sel, equipo }) });
-      const j = await r.json();
+      const r = await fetch('/api/concursos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ desde, hasta, articulos: sel, equipo }), signal: AbortSignal.timeout(58000) });
+      const j = await r.json().catch(() => ({ error: 'El servidor tardó demasiado. Probá con menos artículos o un período más corto.' }));
       if (!r.ok) throw new Error(j.error ?? 'Error');
       setFilas(j.filas);
-    } catch (e) { setError((e as Error).message); setFilas(null); } finally { setCargando(false); }
+    } catch (e) { setError((e as Error).name === 'TimeoutError' ? 'Tardó demasiado. Probá con menos artículos o un período más corto.' : (e as Error).message); setFilas(null); } finally { setCargando(false); }
+  }
+
+  async function exportar() {
+    if (!filas) return;
+    const XLSX = await import('xlsx');
+    const hoja = [['#', 'Vendedor', 'Equipo', 'Clientes con compra', 'Facturación $', 'Kg'],
+      ...filas.map((f, i) => [i + 1, f.vendedor, f.equipo ?? '', Number(f.clientes), Math.round(Number(f.neto)), Math.round(Number(f.kilos))]),
+      ['', 'TOTAL', '', tot('clientes'), Math.round(tot('neto')), Math.round(tot('kilos'))]];
+    const ws = XLSX.utils.aoa_to_sheet(hoja);
+    ws['!cols'] = [{ wch: 4 }, { wch: 28 }, { wch: 22 }, { wch: 20 }, { wch: 16 }, { wch: 10 }];
+    const par = XLSX.utils.aoa_to_sheet([['Desde', desde], ['Hasta', hasta], ['Equipo', equipo || 'Toda la empresa'], [], ['Artículos'], ...sel.map((a) => [a])]);
+    par['!cols'] = [{ wch: 14 }, { wch: 50 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Resultado');
+    XLSX.utils.book_append_sheet(wb, par, 'Parámetros');
+    XLSX.writeFile(wb, `Concurso_${desde}_${hasta}.xlsx`);
   }
 
   const tot = (k: 'clientes' | 'neto' | 'kilos') => (filas ?? []).reduce((s, f) => s + Number(f[k]), 0);
@@ -87,6 +103,7 @@ export function ConcursosClient({ equipos, todaLaEmpresa, catalogo }: { equipos:
 
       {filas && (
         <div className={`${box} mt-4 overflow-x-auto`}>
+          <div className="flex justify-end mb-2"><button onClick={exportar} className="text-sm border border-[#e4e4e7] rounded-[10px] px-3 py-1.5 hover:bg-[#f4f4f5]">Exportar a Excel</button></div>
           <table className="w-full min-w-[560px] text-sm">
             <thead><tr className="text-left text-xs text-[#71717a] border-b border-[#e4e4e7]">
               <th className="py-2 pr-2">#</th><th>Vendedor</th><th>Equipo</th>
