@@ -99,11 +99,13 @@ export function ConcursosClient({ equipos, todaLaEmpresa, catalogo }: { equipos:
       <button onClick={calcular} disabled={cargando || sel.length === 0} className="mt-4 bg-[#09090b] text-white text-sm rounded-[10px] px-5 py-2.5 disabled:opacity-40">
         {cargando ? 'Calculando…' : 'Ver resultado'}
       </button>
+      <button onClick={exportar} disabled={!filas || filas.length === 0} title={filas ? '' : 'Primero tocá "Ver resultado"'} className="mt-4 ml-2 border border-[#e4e4e7] bg-white text-sm rounded-[10px] px-5 py-2.5 disabled:opacity-40">
+        Exportar a Excel
+      </button>
       {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
 
       {filas && (
         <div className={`${box} mt-4 overflow-x-auto`}>
-          <div className="flex justify-end mb-2"><button onClick={exportar} className="text-sm border border-[#e4e4e7] rounded-[10px] px-3 py-1.5 hover:bg-[#f4f4f5]">Exportar a Excel</button></div>
           <table className="w-full min-w-[560px] text-sm">
             <thead><tr className="text-left text-xs text-[#71717a] border-b border-[#e4e4e7]">
               <th className="py-2 pr-2">#</th><th>Vendedor</th><th>Equipo</th>
