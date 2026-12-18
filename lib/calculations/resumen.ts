@@ -32,12 +32,9 @@ export async function recalcularResumenDiario(fechas: string[]): Promise<void> {
 
   await rpc(supabase, 'recalcular_resumen_diario', { p_fechas: fechas });
 
-  const periodos = Array.from(
-    new Set(fechas.map((f) => f.slice(0, 7))), // 'YYYY-MM'
-  );
-  if (periodos.length > 0) {
-    await rpc(supabase, 'recalcular_resumen_clientes_pdv', { p_periodos: periodos });
-  }
+  // Incremental (solo los PDV de esas fechas): la recarga completa del mes pasó los 8 s del
+  // statement_timeout de la API a mitad de mes y dejaba el resumen viejo (mig. 059).
+  await rpc(supabase, 'recalcular_resumen_clientes_pdv_dias', { p_fechas: fechas });
 
   // Refrescar el catálogo de productos (puede traer artículos nuevos)
   await rpc(supabase, 'recalcular_catalogo_productos', {});

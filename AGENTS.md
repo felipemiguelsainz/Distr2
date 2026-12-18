@@ -20,3 +20,11 @@ mostrar 178.615 kg donde había 81.737. `check:periodo` falla si vuelve a aparec
 `consolidado_por_producto` (pantalla Producto). `concurso_resultado` (pantalla Concursos)
 delega en esa función y `consulta_ventas` (asistente) usa la misma regla: no copies la
 lógica. Si tocás cualquiera de las tres, corré `npm run check:concursos`.
+
+# Resúmenes (resumen_diario / resumen_clientes_pdv)
+
+La API de Supabase corta cualquier consulta a los 8 s (`statement_timeout`), así que NO se puede
+recalcular un mes entero de `resumen_clientes_pdv` desde la app: a mitad de mes pasa los 8 s, falla
+y el resumen queda viejo. Al cargar ventas se usa `recalcular_resumen_clientes_pdv_dias(fechas)`
+(incremental, ~1 s). `npm run check:resumen` verifica que no estén atrasados; correrlo después de
+cada carga. Para reparar un mes: `recalcular_resumen_clientes_pdv(array['AAAA-MM'])` desde un script (conexión directa).

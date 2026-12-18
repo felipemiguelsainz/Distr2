@@ -74,7 +74,7 @@ async function main() {
     console.log(`upsert: ${unicas.length} filas`);
 
     await pool.query('SELECT recalcular_resumen_diario($1::date[])', [fechas]);
-    await pool.query('SELECT recalcular_resumen_clientes_pdv($1::text[])', [[...new Set(fechas.map((f) => f.slice(0, 7)))]]);
+    await pool.query('SELECT recalcular_resumen_clientes_pdv_dias($1::date[])', [fechas]);
     await pool.query('SELECT recalcular_catalogo_productos()');
     console.log('resúmenes recalculados');
   } finally { await pool.end(); }
